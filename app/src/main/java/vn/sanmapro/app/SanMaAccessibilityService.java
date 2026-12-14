@@ -65,17 +65,24 @@ public class SanMaAccessibilityService extends AccessibilityService {
         String desc = node.getContentDescription() == null ? "" :
                 node.getContentDescription().toString().toLowerCase(Locale.ROOT);
 
-        boolean match = text.contains("xem voucher")
+        boolean match = text.contains("shopee voucher")
+                || text.contains("xem voucher")
                 || text.contains("chọn voucher")
                 || text.contains("chon voucher")
+                || desc.contains("shopee voucher")
                 || desc.contains("xem voucher")
                 || desc.contains("chọn voucher")
                 || desc.contains("chon voucher");
 
         if (match) {
             lastVoucherOpenAt = now;
+            Log.i(TAG, "Voucher node: text=" + text + ", desc=" + desc
+                    + ", clickable=" + node.isClickable()
+                    + ", enabled=" + node.isEnabled());
             if (clickVoucherNode(node)) {
-                Log.i(TAG, "Opened Shopee voucher list");
+                Log.i(TAG, "Voucher click action succeeded");
+            } else {
+                Log.w(TAG, "Voucher click action failed");
             }
             return;
         }
@@ -93,6 +100,10 @@ public class SanMaAccessibilityService extends AccessibilityService {
     }
 
     private boolean clickVoucherNode(AccessibilityNodeInfo node) {
+        if (node == null || !node.isVisibleToUser() || !node.isEnabled()) {
+            return false;
+        }
+
         if (node.isClickable()) {
             return node.performAction(AccessibilityNodeInfo.ACTION_CLICK);
         }
@@ -101,7 +112,9 @@ public class SanMaAccessibilityService extends AccessibilityService {
         if (parent == null) return false;
 
         try {
-            if (parent.isVisibleToUser() && parent.isClickable()) {
+            if (parent.isVisibleToUser()
+                    && parent.isEnabled()
+                    && parent.isClickable()) {
                 return parent.performAction(AccessibilityNodeInfo.ACTION_CLICK);
             }
         } finally {
