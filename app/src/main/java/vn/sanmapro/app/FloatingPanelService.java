@@ -31,6 +31,8 @@ public class FloatingPanelService extends Service {
     private View panel;
     private WindowManager.LayoutParams params;
     private LinearLayout root, content;
+    private View compactView;
+    private WindowManager.LayoutParams compactParams;
     private TextView status, clock, collapse;
     private LinearLayout huntTab, dealTab;
     private boolean expanded = true;
@@ -434,16 +436,92 @@ public class FloatingPanelService extends Service {
     }
 
     private void toggleExpanded() {
-        expanded = !expanded;
         if (expanded) {
-            params.height = dp(570); collapse.setText("⌃");
-            for (int i = 0; i < root.getChildCount(); i++) root.getChildAt(i).setVisibility(View.VISIBLE);
+            expanded = false;
+            root.setVisibility(View.GONE);
+            showCompactButton();
         } else {
-            params.height = dp(126); collapse.setText("⌄");
-            // Keep header and footer visible; hide the scrolling content.
-            if (root.getChildCount() > 1) root.getChildAt(1).setVisibility(View.GONE);
+            expanded = true;
+            removeCompactButton();
+            root.setVisibility(View.VISIBLE);
+            wm.updateViewLayout(root, params);
         }
-        wm.updateViewLayout(root, params);
+    }
+
+    private void showCompactButton() {
+        if (compactView != null) return;
+
+        TextView bubble = text("S", 20, true);
+        bubble.setGravity(Gravity.CENTER);
+        bubble.setTextColor(Color.WHITE);
+        bubble.setBackground(shape(0xFFF4512D, 30));
+
+        int type = Build.VERSION.SDK_INT >= 26
+                ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+                : WindowManager.LayoutParams.TYPE_PHONE;
+
+        compactParams = new WindowManager.LayoutParams(
+                dp(54), dp(54), type,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                        | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+                PixelFormat.TRANSLUCENT);
+
+        compactParams.gravity = Gravity.TOP | Gravity.RIGHT;
+        compactParams.x = params.x;
+        compactParams.y = params.y;
+
+        bubble.setOnTouchListener(new View.OnTouchListener() {
+            int startX, startY;
+            float downX, downY;
+            boolean moved;
+
+            @Override public boolean onTouch(View v, MotionEvent e) {
+                switch (e.getAction()) {
+                    case MotionEvent.ACTION_DOWN:
+                        startX = compactParams.x;
+                        startY = compactParams.y;
+                        downX = e.getRawX();
+                        downY = e.getRawY();
+                        moved = false;
+                        return true;
+
+                    case MotionEvent.ACTION_MOVE:
+                        float dx = e.getRawX() - downX;
+                        float dy = e.getRawY() - downY;
+                        if (Math.abs(dx) > dp(6) || Math.abs(dy) > dp(6))
+                            moved = true;
+                        if (moved) {
+                            compactParams.x = startX + (int) dx;
+                            compactParams.y = startY + (int) dy;
+                            try { wm.updateViewLayout(compactView, compactParams); }
+                            catch (Exception ignored) {}
+                        }
+                        return true;
+
+                    case MotionEvent.ACTION_UP:
+                        if (!moved) toggleExpanded();
+                        return true;
+
+                    case MotionEvent.ACTION_CANCEL:
+                        return true;
+
+                    default:
+                        return true;
+                }
+            }
+        });
+
+        compactView = bubble;
+        wm.addView(compactView, compactParams);
+    }
+
+    private void removeCompactButton() {
+        if (compactView != null) {
+            try { wm.removeView(compactView); }
+            catch (Exception ignored) {}
+            compactView = null;
+            compactParams = null;
+        }
     }
     private void attachDrag(View handle) {
         handle.setOnTouchListener(new View.OnTouchListener() {
@@ -473,6 +551,15 @@ public class FloatingPanelService extends Service {
         });
     }
     @Override public int onStartCommand(Intent intent, int flags, int startId) { return START_NOT_STICKY; }
-    @Override public void onDestroy() { handler.removeCallbacks(clockTask); handler.removeCallbacks(scheduleTask); if (root != null && wm != null) { try { wm.removeView(root); } catch (Exception ignored) {} root=null; } super.onDestroy(); }
+    @Override public void onDestroy() {
+        handler.removeCallbacks(clockTask);
+        handler.removeCallbacks(scheduleTask);
+        if (wm != null) removeCompactButton();
+        if (root != null && wm != null) {
+            try { wm.removeView(root); } catch (Exception ignored) {}
+            root = null;
+        }
+        super.onDestroy();
+    }
     @Override public IBinder onBind(Intent intent) { return null; }
 }
