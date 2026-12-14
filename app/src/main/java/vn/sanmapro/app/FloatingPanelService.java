@@ -38,8 +38,8 @@ public class FloatingPanelService extends Service {
     private final Handler handler = new Handler();
     private final Runnable clockTask = new Runnable() {
         @Override public void run() {
-            if (clock != null) clock.setText(new SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(new Date()));
-            handler.postDelayed(this, 1000);
+            if (clock != null) clock.setText(new SimpleDateFormat("HH:mm:ss.SSS", Locale.getDefault()).format(new Date()));
+            handler.postDelayed(this, 50);
         }
     };
 
