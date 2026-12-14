@@ -30,9 +30,9 @@ public class MainActivity extends Activity {
     private Switch timeSwitch, percentSwitch;
     private final Handler handler=new Handler();
     private SharedPreferences prefs;
-    private long endAt=0;
-    private boolean running=false;
-    private Runnable ticker;
+    private long huntEndAt=0, dealEndAt=0;
+    private boolean huntRunning=false, dealRunning=false;
+    private Runnable huntTicker, dealTicker;
     private final String[] voucherNames={
         "Giảm 50% • đơn từ 1,2 triệu",
         "Giảm 30% • giảm tối đa 12 triệu",
@@ -141,7 +141,7 @@ public class MainActivity extends Activity {
             renderVoucherList(prefs.getStringSet("selected_vouchers",new HashSet<String>()));
         });
 
-        gap(content,10);addSchedule(content);addStartStop(content);
+        gap(content,10);addSchedule(content);addStartStop(content,false);
         TextView note=text("Bản này lưu lựa chọn trên điện thoại và lọc dữ liệu voucher mẫu. Chưa tự quét hoặc tự áp voucher Shopee.",12,false,MUTED);
         pad(note,3,13,3,3);content.addView(note);
     }
@@ -189,14 +189,66 @@ public class MainActivity extends Activity {
     }
 
     private void showDeal(){
-        content.removeAllViews();label(content,"Giá mục tiêu (nghìn đồng)");
-        targetPrice=field(prefs.getString("target","399"),"Ví dụ: 399");content.addView(targetPrice);gap(content,14);
-        label(content,"Biên độ ± (nghìn đồng)");
-        margin=field(prefs.getString("margin","150"),"Ví dụ: 150");content.addView(margin);gap(content,12);
-        TextView save=button("Lưu mức giá",true);content.addView(save);
-        save.setOnClickListener(v->{prefs.edit().putString("target",targetPrice.getText().toString()).putString("margin",margin.getText().toString()).apply();addLog("Đã lưu giá mục tiêu");toast("Đã lưu mức giá");});
-        gap(content,15);addSchedule(content);addStartStop(content);
-        content.addView(text("Chưa đọc giá trực tiếp từ Shopee; mức giá hiện dùng để theo dõi thủ công.",12,false,MUTED));
+        content.removeAllViews();
+        label(content,"Cấu hình săn Deal SVIP");
+
+        label(content,"Giá gốc (nghìn đồng)");
+        targetPrice=field(prefs.getString("target","10000"),"Ví dụ: 10000 = 10 triệu");
+        targetPrice.setInputType(2);
+        content.addView(targetPrice,new LinearLayout.LayoutParams(-1,52));
+        gap(content,12);
+
+        label(content,"Biên độ tăng/giảm ± (nghìn đồng)");
+        margin=field(prefs.getString("margin","2000"),"Ví dụ: 2000 = 2 triệu");
+        margin.setInputType(2);
+        content.addView(margin,new LinearLayout.LayoutParams(-1,52));
+        gap(content,12);
+
+        TextView rangeInfo=text("",14,true,ORANGE);
+        rangeInfo.setBackground(shape(PANEL,14));
+        pad(rangeInfo,14,14,14,14);
+        content.addView(rangeInfo);
+        gap(content,12);
+
+        Runnable updateRange=()->{
+            try{
+                long base=Long.parseLong(targetPrice.getText().toString().trim());
+                long delta=Long.parseLong(margin.getText().toString().trim());
+                if(base<=0||delta<0)throw new NumberFormatException();
+                long low=Math.max(0,base-delta)*1000L;
+                long high=(base+delta)*1000L;
+                rangeInfo.setText("Khoảng giá được phép đặt:\n"
+                    +String.format(Locale.getDefault(),"%,d",low)+"đ - "
+                    +String.format(Locale.getDefault(),"%,d",high)+"đ");
+            }catch(Exception e){
+                rangeInfo.setText("Vui lòng nhập giá gốc và biên độ hợp lệ.");
+            }
+        };
+        updateRange.run();
+
+        TextView save=button("Lưu cấu hình Deal SVIP",true);
+        content.addView(save);
+        save.setOnClickListener(v->{
+            try{
+                long base=Long.parseLong(targetPrice.getText().toString().trim());
+                long delta=Long.parseLong(margin.getText().toString().trim());
+                if(base<=0||delta<0)throw new NumberFormatException();
+                prefs.edit()
+                    .putString("target",String.valueOf(base))
+                    .putString("margin",String.valueOf(delta))
+                    .apply();
+                updateRange.run();
+                addLog("Đã lưu cấu hình Deal SVIP: giá gốc "+base+" nghìn, biên độ ±"+delta+" nghìn");
+                toast("Đã lưu cấu hình Deal SVIP");
+            }catch(Exception e){
+                toast("Giá gốc phải lớn hơn 0, biên độ không được âm");
+            }
+        });
+
+        gap(content,15);
+        addSchedule(content);
+        addStartStop(content,true);
+        content.addView(text("Giá gốc dùng làm mốc tính toán. Giá nằm trong khoảng cho phép mới đủ điều kiện đặt; chưa kết nối đọc giá Shopee tự động.",12,false,MUTED));
     }
     private void showSaved(){
         content.removeAllViews();label(content,"Voucher đã chọn và lưu trên máy");
@@ -252,27 +304,93 @@ public class MainActivity extends Activity {
         fields.addView(minute,new LinearLayout.LayoutParams(0,52,1));fields.addView(text(" : ",17,true,WHITE));
         fields.addView(second,new LinearLayout.LayoutParams(0,52,1));box.addView(fields);gap(box,17);
     }
-    private void addStartStop(LinearLayout box){
-        LinearLayout r=row();TextView start=button("▶ Bắt đầu",true),stop=button("■ Dừng",false);
-        addWeighted(r,start,0);addWeighted(r,stop,8);box.addView(r);
-        start.setOnClickListener(v->startTimer());stop.setOnClickListener(v->stopTimer());
+    private void addStartStop(LinearLayout box, boolean dealMode){
+        LinearLayout r=row();
+        TextView start=button("▶ Bắt đầu",true);
+        TextView stop=button("■ Dừng",false);
+        addWeighted(r,start,0);
+        addWeighted(r,stop,8);
+        box.addView(r);
+        start.setOnClickListener(v->startTimer(dealMode));
+        stop.setOnClickListener(v->stopTimer(dealMode));
     }
-    private void startTimer(){
+
+    private void startTimer(boolean dealMode){
         long delay=0;
         if(timeSwitch!=null&&timeSwitch.isChecked())try{
-            int h=Integer.parseInt(hour.getText().toString()),m=Integer.parseInt(minute.getText().toString()),s=Integer.parseInt(second.getText().toString());
-            if(h<0||h>23||m<0||m>59||s<0||s>59)throw new Exception();
-            java.util.Calendar c=java.util.Calendar.getInstance();c.set(java.util.Calendar.HOUR_OF_DAY,h);c.set(java.util.Calendar.MINUTE,m);c.set(java.util.Calendar.SECOND,s);c.set(java.util.Calendar.MILLISECOND,0);
-            if(c.getTimeInMillis()<=System.currentTimeMillis())c.add(java.util.Calendar.DAY_OF_YEAR,1);delay=c.getTimeInMillis()-System.currentTimeMillis();
-        }catch(Exception e){status.setText("● Giờ không hợp lệ");return;}
-        running=true;endAt=System.currentTimeMillis()+delay;status.setText(delay>0?"● Đang chờ đến giờ":"● Đang chạy bộ hẹn giờ");
-        if(ticker!=null)handler.removeCallbacks(ticker);
-        ticker=new Runnable(){public void run(){if(!running)return;long remain=Math.max(0,endAt-System.currentTimeMillis());
-            long hh=TimeUnit.MILLISECONDS.toHours(remain),mm=TimeUnit.MILLISECONDS.toMinutes(remain)%60,ss=TimeUnit.MILLISECONDS.toSeconds(remain)%60;
-            clock.setText(String.format(Locale.getDefault(),"%02d:%02d:%02d",hh,mm,ss));
-            if(remain==0){status.setText("● Đến giờ! Hãy mở Shopee kiểm tra.");addLog("Hẹn giờ đến hạn");running=false;return;}handler.postDelayed(this,250);}};
-        handler.post(ticker);addLog("Bắt đầu hẹn giờ");
+            int h=Integer.parseInt(hour.getText().toString());
+            int m=Integer.parseInt(minute.getText().toString());
+            int sec=Integer.parseInt(second.getText().toString());
+            if(h<0||h>23||m<0||m>59||sec<0||sec>59)throw new Exception();
+            java.util.Calendar c=java.util.Calendar.getInstance();
+            c.set(java.util.Calendar.HOUR_OF_DAY,h);
+            c.set(java.util.Calendar.MINUTE,m);
+            c.set(java.util.Calendar.SECOND,sec);
+            c.set(java.util.Calendar.MILLISECOND,0);
+            if(c.getTimeInMillis()<=System.currentTimeMillis())
+                c.add(java.util.Calendar.DAY_OF_YEAR,1);
+            delay=c.getTimeInMillis()-System.currentTimeMillis();
+        }catch(Exception e){
+            status.setText("● Giờ không hợp lệ");
+            return;
+        }
+
+        final boolean isDeal=dealMode;
+        long end=System.currentTimeMillis()+delay;
+        if(isDeal){
+            dealRunning=true;
+            dealEndAt=end;
+            if(dealTicker!=null)handler.removeCallbacks(dealTicker);
+        }else{
+            huntRunning=true;
+            huntEndAt=end;
+            if(huntTicker!=null)handler.removeCallbacks(huntTicker);
+        }
+
+        status.setText(delay>0?"● Đang chờ đến giờ":"● Đang chạy hẹn giờ");
+        Runnable task=new Runnable(){
+            public void run(){
+                boolean active=isDeal?dealRunning:huntRunning;
+                if(!active)return;
+                long finish=isDeal?dealEndAt:huntEndAt;
+                long remain=Math.max(0,finish-System.currentTimeMillis());
+                long hh=TimeUnit.MILLISECONDS.toHours(remain);
+                long mm=TimeUnit.MILLISECONDS.toMinutes(remain)%60;
+                long ss=TimeUnit.MILLISECONDS.toSeconds(remain)%60;
+                clock.setText(String.format(Locale.getDefault(),"%02d:%02d:%02d",hh,mm,ss));
+                if(remain==0){
+                    if(isDeal)dealRunning=false;else huntRunning=false;
+                    status.setText(isDeal?"● Deal SVIP đến giờ":"● Săn mã đến giờ");
+                    addLog(isDeal?"Hẹn giờ Deal SVIP đến hạn":"Hẹn giờ Săn mã đến hạn");
+                    return;
+                }
+                handler.postDelayed(this,250);
+            }
+        };
+
+        if(isDeal)dealTicker=task;else huntTicker=task;
+        handler.post(task);
+        addLog(isDeal?"Bắt đầu hẹn giờ Deal SVIP":"Bắt đầu hẹn giờ Săn mã");
     }
-    private void stopTimer(){running=false;if(ticker!=null)handler.removeCallbacks(ticker);clock.setText("00:00:00");status.setText("● Đã dừng");addLog("Đã dừng hẹn giờ");}
-    @Override protected void onDestroy(){running=false;if(ticker!=null)handler.removeCallbacks(ticker);super.onDestroy();}
+
+    private void stopTimer(boolean dealMode){
+        if(dealMode){
+            dealRunning=false;
+            if(dealTicker!=null)handler.removeCallbacks(dealTicker);
+        }else{
+            huntRunning=false;
+            if(huntTicker!=null)handler.removeCallbacks(huntTicker);
+        }
+        clock.setText("00:00:00");
+        status.setText(dealMode?"● Đã dừng Deal SVIP":"● Đã dừng Săn mã");
+        addLog(dealMode?"Đã dừng hẹn giờ Deal SVIP":"Đã dừng hẹn giờ Săn mã");
+    }
+
+    @Override protected void onDestroy(){
+        huntRunning=false;
+        dealRunning=false;
+        if(huntTicker!=null)handler.removeCallbacks(huntTicker);
+        if(dealTicker!=null)handler.removeCallbacks(dealTicker);
+        super.onDestroy();
+    }
 }
