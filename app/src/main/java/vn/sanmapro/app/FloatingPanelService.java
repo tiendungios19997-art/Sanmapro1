@@ -2,7 +2,6 @@ package vn.sanmapro.app;
 
 import android.app.Service;
 import android.content.Intent;
-import android.content.SharedPreferences;
 import android.graphics.Color;
 import android.graphics.PixelFormat;
 import android.graphics.Typeface;
@@ -124,56 +123,85 @@ public class FloatingPanelService extends Service {
     private TextView heading(String s) { TextView t = text(s, 15, true); t.setPadding(dp(2), dp(10), dp(2), dp(8)); return t; }
     private void showHunt() {
         selectTabs(true); clearContent();
-        LinearLayout percent = row();
-        TextView percentLabel = text("◆  Săn theo % + giảm tối đa", 14, false); percent.addView(percentLabel, new LinearLayout.LayoutParams(0, dp(48), 1));
-        Switch percentSwitch = new Switch(this); percentSwitch.setChecked(true); percent.addView(percentSwitch); content.addView(percent, lp(-1, 48));
 
-        // Bộ lọc được lưu trên máy. Đây là bộ lọc dữ liệu mẫu trong giao diện,
-        // chưa phải bộ quét trực tiếp từ Shopee.
-        SharedPreferences prefs = getSharedPreferences("san_ma_pro", MODE_PRIVATE);
-        EditText minPercent = timeInput(prefs.getString("min_percent", "30"));
-        EditText minCap = timeInput(prefs.getString("min_cap", "100000"));
-        minPercent.setHint("30"); minCap.setHint("100000");
-        minPercent.setInputType(8194); minCap.setInputType(2);
-        minPercent.setTextSize(14); minCap.setTextSize(14);
+        LinearLayout percent = row();
+        TextView percentLabel = text("◆  Săn theo % + giảm tối đa", 14, false);
+        percent.addView(percentLabel, new LinearLayout.LayoutParams(0, dp(48), 1));
+        Switch percentSwitch = new Switch(this);
+        percentSwitch.setChecked(prefs().getBoolean("hunt_percent_filter", true));
+        percentSwitch.setOnCheckedChangeListener((b, checked) ->
+                prefs().edit().putBoolean("hunt_percent_filter", checked).apply());
+        percent.addView(percentSwitch);
+        content.addView(percent, lp(-1, 48));
+
+        EditText minPercent = timeInput(prefs().getString("min_percent", "30"));
+        EditText minCap = timeInput(prefs().getString("min_cap", "100000"));
+        minPercent.setInputType(2);
+        minCap.setInputType(2);
+        minPercent.setHint("%");
+        minCap.setHint("đồng");
 
         content.addView(heading("Điều kiện voucher"));
         LinearLayout percentRow = row();
-        percentRow.addView(text("% giảm tối thiểu", 13, false), new LinearLayout.LayoutParams(0, dp(44), 1));
+        percentRow.addView(text("% giảm tối thiểu", 13, false),
+                new LinearLayout.LayoutParams(0, dp(44), 1));
         percentRow.addView(minPercent, lp(105, 42));
         content.addView(percentRow, lp(-1, 46));
 
         LinearLayout capRow = row();
-        capRow.addView(text("Giảm tối đa tối thiểu (đ)", 13, false), new LinearLayout.LayoutParams(0, dp(44), 1));
+        capRow.addView(text("Giảm tối đa tối thiểu (đ)", 13, false),
+                new LinearLayout.LayoutParams(0, dp(44), 1));
         capRow.addView(minCap, lp(125, 42));
         content.addView(capRow, lp(-1, 46));
 
         Button applyFilter = actionButton("Lưu và lọc voucher", 0xFF3A8D65);
         content.addView(applyFilter, lp(-1, 46));
 
-        content.addView(heading("Voucher phù hợp"));
-        LinearLayout voucherBox = new LinearLayout(this); voucherBox.setOrientation(LinearLayout.VERTICAL); voucherBox.setPadding(dp(10), dp(6), dp(10), dp(6)); voucherBox.setBackground(shape(0xFF25252E, 14));
+        content.addView(heading("Voucher phù hợp (dữ liệu mẫu)"));
+        LinearLayout voucherBox = new LinearLayout(this);
+        voucherBox.setOrientation(LinearLayout.VERTICAL);
+        voucherBox.setPadding(dp(10), dp(6), dp(10), dp(6));
+        voucherBox.setBackground(shape(0xFF25252E, 14));
 
-        String[] voucherNames = {"Giảm 50% · tối đa 1.200.000đ", "Giảm 30% · tối đa 100.000đ", "Giảm 40% · tối đa 500.000đ", "Freeship", "Voucher Shopee VIP"};
+        String[] voucherNames = {
+                "Giảm 50% · tối đa 1.200.000đ",
+                "Giảm 30% · tối đa 100.000đ",
+                "Giảm 40% · tối đa 500.000đ",
+                "Freeship",
+                "Voucher Shopee VIP"
+        };
         int[] voucherPercents = {50, 30, 40, 0, 0};
         int[] voucherCaps = {1200000, 100000, 500000, 0, 0};
 
         Runnable renderVouchers = () -> {
             voucherBox.removeAllViews();
-            int p = 0, c = 0;
-            try { p = Integer.parseInt(minPercent.getText().toString().trim()); } catch (Exception ignored) {}
-            try { c = Integer.parseInt(minCap.getText().toString().trim()); } catch (Exception ignored) {}
+            int minP = 0;
+            int minC = 0;
+            try { minP = Integer.parseInt(minPercent.getText().toString().trim()); }
+            catch (Exception ignored) {}
+            try { minC = Integer.parseInt(minCap.getText().toString().trim()); }
+            catch (Exception ignored) {}
             int shown = 0;
             for (int i = 0; i < voucherNames.length; i++) {
-                if (percentSwitch.isChecked() && (voucherPercents[i] < p || voucherCaps[i] < c)) continue;
-                CheckBox cb = new CheckBox(this); cb.setText(voucherNames[i]); cb.setTextColor(Color.WHITE); cb.setTextSize(14);
-                voucherBox.addView(cb, lp(-1, 42)); shown++;
+                if (percentSwitch.isChecked()
+                        && (voucherPercents[i] < minP || voucherCaps[i] < minC)) continue;
+                CheckBox cb = new CheckBox(this);
+                cb.setText(voucherNames[i]);
+                cb.setTextColor(Color.WHITE);
+                cb.setTextSize(14);
+                cb.setChecked(prefs().getBoolean("voucher_sample_" + i, false));
+                final int index = i;
+                cb.setOnCheckedChangeListener((button, checked) ->
+                        prefs().edit().putBoolean("voucher_sample_" + index, checked).apply());
+                voucherBox.addView(cb, lp(-1, 42));
+                shown++;
             }
             if (shown == 0) {
                 TextView empty = text("Không có voucher mẫu phù hợp điều kiện.", 12, false);
                 voucherBox.addView(empty, lp(-1, 42));
             }
         };
+
         applyFilter.setOnClickListener(v -> {
             String p = minPercent.getText().toString().trim();
             String c = minCap.getText().toString().trim();
@@ -181,30 +209,36 @@ public class FloatingPanelService extends Service {
                 int pv = p.isEmpty() ? 0 : Integer.parseInt(p);
                 int cv = c.isEmpty() ? 0 : Integer.parseInt(c);
                 if (pv < 0 || pv > 100 || cv < 0) throw new NumberFormatException();
-                prefs.edit().putString("min_percent", String.valueOf(pv)).putString("min_cap", String.valueOf(cv)).apply();
+                prefs().edit()
+                        .putString("min_percent", String.valueOf(pv))
+                        .putString("min_cap", String.valueOf(cv))
+                        .apply();
                 renderVouchers.run();
                 Toast.makeText(this, "Đã lưu điều kiện lọc", Toast.LENGTH_SHORT).show();
             } catch (NumberFormatException ex) {
-                Toast.makeText(this, "Nhập % từ 0–100 và số tiền không âm", Toast.LENGTH_SHORT).show();
+                Toast.makeText(this, "Nhập % từ 0–100 và số tiền không âm",
+                        Toast.LENGTH_SHORT).show();
             }
         });
+
         content.addView(voucherBox, lp(-1, -2));
         renderVouchers.run();
-        LinearLayout timeRow = row();
-        TextView timeLabel = text("◷  Săn theo mốc thời gian", 14, false); timeRow.addView(timeLabel, new LinearLayout.LayoutParams(0, dp(48), 1));
-        Switch timeSwitch = new Switch(this); timeSwitch.setChecked(true); timeRow.addView(timeSwitch); content.addView(timeRow, lp(-1, 48));
-        LinearLayout times = row(); times.setGravity(Gravity.CENTER);
-        times.addView(timeInput("12")); times.addView(text(" : ", 16, true)); times.addView(timeInput("00")); times.addView(text(" : ", 16, true)); times.addView(timeInput("00"));
-        content.addView(times, lp(-1, 48));
-        addGap(content, 12);
+
+        addScheduleFields(false);
         LinearLayout buttons = row();
-        Button start = actionButton("▶  Bắt đầu", 0xFFF4512D); Button stop = actionButton("■  Dừng", 0xFF292930);
+        Button start = actionButton("▶  Bắt đầu", 0xFFF4512D);
+        Button stop = actionButton("■  Dừng", 0xFF292930);
         buttons.addView(start, new LinearLayout.LayoutParams(0, dp(58), 1));
-        View gap = new View(this); buttons.addView(gap, lp(8, 1));
-        buttons.addView(stop, new LinearLayout.LayoutParams(0, dp(58), 1)); content.addView(buttons, lp(-1, 58));
-        start.setOnClickListener(v -> { running = true; status.setText("● Đã bật · Chưa có bộ quét voucher"); Toast.makeText(this, "Giao diện điều khiển đã bật; bộ quét chưa được triển khai", Toast.LENGTH_SHORT).show(); });
-        stop.setOnClickListener(v -> { running = false; status.setText("● Đã dừng"); });
+        buttons.addView(stop, new LinearLayout.LayoutParams(0, dp(58), 1));
+        content.addView(buttons, lp(-1, 58));
+        start.setOnClickListener(v -> startScheduledRun(false));
+        stop.setOnClickListener(v -> stopScheduledRun());
+
+        TextView note = text("Bộ lọc hiện dùng dữ liệu mẫu; chưa tự quét hoặc tự áp voucher Shopee.", 11, false);
+        note.setPadding(dp(3), dp(10), dp(3), dp(4));
+        content.addView(note);
     }
+
     private EditText timeInput(String value) {
         EditText e = new EditText(this); e.setSingleLine(true); e.setText(value); e.setTextColor(Color.WHITE); e.setTextSize(15); e.setGravity(Gravity.CENTER);
         e.setInputType(2); e.setSelectAllOnFocus(true); e.setBackground(shape(0xFF303039, 12)); e.setPadding(dp(5), 0, dp(5), 0);
@@ -215,12 +249,187 @@ public class FloatingPanelService extends Service {
     }
     private void showDeal() {
         selectTabs(false); clearContent();
-        content.addView(heading("Deal SVIP"));
-        TextView note = text("Khu vực quản lý deal SVIP\n\nChọn và theo dõi các deal đã lưu tại đây.", 14, false);
-        note.setGravity(Gravity.TOP); note.setPadding(dp(12), dp(14), dp(12), dp(14)); note.setBackground(shape(0xFF25252E, 14));
-        content.addView(note, lp(-1, 130));
-        Button back = actionButton("Quay lại Săn mã", 0xFFF4512D); content.addView(back, lp(-1, 52)); back.setOnClickListener(v -> showHunt());
+
+        content.addView(heading("Thiết lập Deal SVIP"));
+
+        content.addView(heading("Giá mục tiêu (nghìn đồng)"));
+        EditText target = timeInput(prefs().getString("deal_target", "399"));
+        target.setHint("Ví dụ: 399");
+        content.addView(target, lp(-1, 44));
+        addGap(content, 8);
+
+        content.addView(heading("Biên độ ± (nghìn đồng)"));
+        EditText margin = timeInput(prefs().getString("deal_margin", "150"));
+        margin.setHint("Ví dụ: 150");
+        content.addView(margin, lp(-1, 44));
+        addGap(content, 8);
+
+        LinearLayout percentRow = row();
+        TextView percentLabel = text("◆  Lọc voucher theo % giảm", 14, false);
+        percentRow.addView(percentLabel, new LinearLayout.LayoutParams(0, dp(46), 1));
+        Switch percentSwitch = new Switch(this);
+        percentSwitch.setChecked(prefs().getBoolean("deal_percent_filter", true));
+        percentRow.addView(percentSwitch);
+        content.addView(percentRow, lp(-1, 46));
+
+        Button save = actionButton("Lưu thiết lập Deal SVIP", 0xFF303039);
+        content.addView(save, lp(-1, 46));
+        save.setOnClickListener(v -> {
+            prefs().edit()
+                .putString("deal_target", target.getText().toString())
+                .putString("deal_margin", margin.getText().toString())
+                .putBoolean("deal_percent_filter", percentSwitch.isChecked())
+                .apply();
+            Toast.makeText(this, "Đã lưu thiết lập Deal SVIP", Toast.LENGTH_SHORT).show();
+        });
+
+        addGap(content, 8);
+        addScheduleFields(true);
+
+        LinearLayout buttons = row();
+        Button start = actionButton("▶  Bắt đầu", 0xFFF4512D);
+        Button stop = actionButton("■  Dừng", 0xFF292930);
+        buttons.addView(start, new LinearLayout.LayoutParams(0, dp(54), 1));
+        buttons.addView(stop, new LinearLayout.LayoutParams(0, dp(54), 1));
+        content.addView(buttons, lp(-1, 54));
+        start.setOnClickListener(v -> {
+            save.performClick();
+            startScheduledRun(true);
+        });
+        stop.setOnClickListener(v -> stopScheduledRun());
+
+        TextView note = text("Hẹn giờ và thiết lập được lưu trên máy. Chức năng đọc deal, tự áp voucher và đặt hàng chưa được triển khai.", 11, false);
+        note.setPadding(dp(3), dp(10), dp(3), dp(4));
+        content.addView(note);
     }
+
+    private android.content.SharedPreferences prefs() {
+        return getSharedPreferences("sanma_floating", MODE_PRIVATE);
+    }
+
+    private EditText dealHour, dealMinute, dealSecond, dealMillis;
+    private EditText huntHour, huntMinute, huntSecond;
+
+    private void addScheduleFields(boolean includeMillis) {
+        LinearLayout titleRow = row();
+        titleRow.addView(text("◷  Săn theo mốc thời gian", 14, false),
+                new LinearLayout.LayoutParams(0, dp(44), 1));
+        Switch enabled = new Switch(this);
+        enabled.setChecked(prefs().getBoolean(includeMillis ? "deal_time_enabled" : "hunt_time_enabled", true));
+        titleRow.addView(enabled);
+        content.addView(titleRow, lp(-1, 44));
+
+        LinearLayout fields = row();
+        fields.setGravity(Gravity.CENTER);
+        EditText h = timeInput(prefs().getString(includeMillis ? "deal_h" : "hunt_h", "12"));
+        EditText m = timeInput(prefs().getString(includeMillis ? "deal_m" : "hunt_m", "00"));
+        EditText s = timeInput(prefs().getString(includeMillis ? "deal_s" : "hunt_s", "00"));
+        h.setHint("HH"); m.setHint("MM"); s.setHint("SS");
+        fields.addView(h, lp(includeMillis ? 43 : 54, 42));
+        fields.addView(text(":", 16, true));
+        fields.addView(m, lp(includeMillis ? 43 : 54, 42));
+        fields.addView(text(":", 16, true));
+        fields.addView(s, lp(includeMillis ? 43 : 54, 42));
+        EditText ms = null;
+        if (includeMillis) {
+            fields.addView(text(".", 16, true));
+            ms = timeInput(prefs().getString("deal_ms", "000"));
+            ms.setHint("MS");
+            fields.addView(ms, lp(55, 42));
+        }
+        content.addView(fields, lp(-1, 48));
+
+        if (includeMillis) {
+            dealHour = h; dealMinute = m; dealSecond = s; dealMillis = ms;
+            enabled.setOnCheckedChangeListener((b, checked) -> prefs().edit().putBoolean("deal_time_enabled", checked).apply());
+        } else {
+            huntHour = h; huntMinute = m; huntSecond = s;
+            enabled.setOnCheckedChangeListener((b, checked) -> prefs().edit().putBoolean("hunt_time_enabled", checked).apply());
+        }
+        View.OnFocusChangeListener saveOnBlur = (v, hasFocus) -> {
+            if (!hasFocus) {
+                prefs().edit()
+                    .putString(includeMillis ? "deal_h" : "hunt_h", h.getText().toString())
+                    .putString(includeMillis ? "deal_m" : "hunt_m", m.getText().toString())
+                    .putString(includeMillis ? "deal_s" : "hunt_s", s.getText().toString())
+                    .apply();
+                if (includeMillis && ms != null) prefs().edit().putString("deal_ms", ms.getText().toString()).apply();
+            }
+        };
+        h.setOnFocusChangeListener(saveOnBlur);
+        m.setOnFocusChangeListener(saveOnBlur);
+        s.setOnFocusChangeListener(saveOnBlur);
+        if (ms != null) ms.setOnFocusChangeListener(saveOnBlur);
+        addGap(content, 8);
+    }
+
+    private void startScheduledRun(boolean dealMode) {
+        boolean enabled = prefs().getBoolean(dealMode ? "deal_time_enabled" : "hunt_time_enabled", true);
+        if (!enabled) {
+            running = true;
+            status.setText("● Đã bật · chưa có bộ quét voucher");
+            Toast.makeText(this, "Đã bật chế độ chờ; bộ quét chưa được triển khai", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        try {
+            EditText hField = dealMode ? dealHour : huntHour;
+            EditText mField = dealMode ? dealMinute : huntMinute;
+            EditText sField = dealMode ? dealSecond : huntSecond;
+            EditText msField = dealMode ? dealMillis : null;
+            int h = Integer.parseInt(hField.getText().toString().trim());
+            int m = Integer.parseInt(mField.getText().toString().trim());
+            int s = Integer.parseInt(sField.getText().toString().trim());
+            int ms = msField == null ? 0 : Integer.parseInt(msField.getText().toString().trim());
+            if (h < 0 || h > 23 || m < 0 || m > 59 || s < 0 || s > 59 || ms < 0 || ms > 999)
+                throw new IllegalArgumentException();
+            prefs().edit()
+                .putString(dealMode ? "deal_h" : "hunt_h", hField.getText().toString())
+                .putString(dealMode ? "deal_m" : "hunt_m", mField.getText().toString())
+                .putString(dealMode ? "deal_s" : "hunt_s", sField.getText().toString())
+                .apply();
+            if (dealMode && msField != null) prefs().edit().putString("deal_ms", msField.getText().toString()).apply();
+
+            java.util.Calendar c = java.util.Calendar.getInstance();
+            c.set(java.util.Calendar.HOUR_OF_DAY, h);
+            c.set(java.util.Calendar.MINUTE, m);
+            c.set(java.util.Calendar.SECOND, s);
+            c.set(java.util.Calendar.MILLISECOND, ms);
+            if (c.getTimeInMillis() <= System.currentTimeMillis()) c.add(java.util.Calendar.DAY_OF_YEAR, 1);
+            scheduledAt = c.getTimeInMillis();
+            scheduledDealMode = dealMode;
+            running = true;
+            status.setText("● Đang chờ mốc " + String.format(Locale.getDefault(), "%02d:%02d:%02d.%03d", h, m, s, ms));
+            handler.removeCallbacks(scheduleTask);
+            handler.post(scheduleTask);
+        } catch (Exception ex) {
+            Toast.makeText(this, "Thời gian không hợp lệ. Kiểm tra HH:MM:SS.mmm", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private long scheduledAt = 0L;
+    private boolean scheduledDealMode = false;
+    private final Runnable scheduleTask = new Runnable() {
+        @Override public void run() {
+            if (!running || scheduledAt == 0L) return;
+            long remaining = scheduledAt - System.currentTimeMillis();
+            if (remaining <= 0L) {
+                running = false;
+                scheduledAt = 0L;
+                status.setText("● Đến mốc giờ · sẵn sàng kiểm tra Shopee");
+                Toast.makeText(FloatingPanelService.this, "Đã đến mốc thời gian đã chọn", Toast.LENGTH_LONG).show();
+                return;
+            }
+            handler.postDelayed(this, Math.min(50L, remaining));
+        }
+    };
+
+    private void stopScheduledRun() {
+        running = false;
+        scheduledAt = 0L;
+        handler.removeCallbacks(scheduleTask);
+        status.setText("● Đã dừng");
+    }
+
     private void toggleExpanded() {
         expanded = !expanded;
         if (expanded) {
@@ -244,6 +453,6 @@ public class FloatingPanelService extends Service {
         });
     }
     @Override public int onStartCommand(Intent intent, int flags, int startId) { return START_NOT_STICKY; }
-    @Override public void onDestroy() { handler.removeCallbacks(clockTask); if (root != null && wm != null) { try { wm.removeView(root); } catch (Exception ignored) {} root=null; } super.onDestroy(); }
+    @Override public void onDestroy() { handler.removeCallbacks(clockTask); handler.removeCallbacks(scheduleTask); if (root != null && wm != null) { try { wm.removeView(root); } catch (Exception ignored) {} root=null; } super.onDestroy(); }
     @Override public IBinder onBind(Intent intent) { return null; }
 }
