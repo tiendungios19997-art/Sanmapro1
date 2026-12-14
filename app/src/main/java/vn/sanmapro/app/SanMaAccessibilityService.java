@@ -26,6 +26,7 @@ public class SanMaAccessibilityService extends AccessibilityService {
     private static final int MAX_ITEMS = 60;
     private long lastConnectedNotice = 0L;
     private String lastSnapshot = "";
+    private long lastVoucherOpenAt = 0L;
 
     @Override
     protected void onServiceConnected() {
@@ -46,10 +47,67 @@ public class SanMaAccessibilityService extends AccessibilityService {
         try {
             List<String> visibleTexts = new ArrayList<>();
             collectVisibleText(root, visibleTexts, 0);
+            tryOpenVoucherList(root);
             processSnapshot(packageName, visibleTexts);
         } finally {
             root.recycle();
         }
+    }
+
+    private void tryOpenVoucherList(AccessibilityNodeInfo node) {
+        if (node == null || !node.isVisibleToUser()) return;
+
+        long now = System.currentTimeMillis();
+        if (now - lastVoucherOpenAt < 2000L) return;
+
+        String text = node.getText() == null ? "" :
+                node.getText().toString().toLowerCase(Locale.ROOT);
+        String desc = node.getContentDescription() == null ? "" :
+                node.getContentDescription().toString().toLowerCase(Locale.ROOT);
+
+        boolean match = text.contains("xem voucher")
+                || text.contains("chọn voucher")
+                || text.contains("chon voucher")
+                || desc.contains("xem voucher")
+                || desc.contains("chọn voucher")
+                || desc.contains("chon voucher");
+
+        if (match) {
+            lastVoucherOpenAt = now;
+            if (clickVoucherNode(node)) {
+                Log.i(TAG, "Opened Shopee voucher list");
+            }
+            return;
+        }
+
+        for (int i = 0; i < node.getChildCount(); i++) {
+            AccessibilityNodeInfo child = node.getChild(i);
+            if (child == null) continue;
+            try {
+                tryOpenVoucherList(child);
+            } finally {
+                child.recycle();
+            }
+            if (System.currentTimeMillis() - lastVoucherOpenAt < 2000L) return;
+        }
+    }
+
+    private boolean clickVoucherNode(AccessibilityNodeInfo node) {
+        if (node.isClickable()) {
+            return node.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+        }
+
+        AccessibilityNodeInfo parent = node.getParent();
+        if (parent == null) return false;
+
+        try {
+            if (parent.isVisibleToUser() && parent.isClickable()) {
+                return parent.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+            }
+        } finally {
+            parent.recycle();
+        }
+        return false;
     }
 
     private String collectVisibleText(AccessibilityNodeInfo node, List<String> output, int depth) {
