@@ -1,75 +1,151 @@
 package vn.sanmapro.app;
 
 import android.accessibilityservice.AccessibilityService;
+import android.content.SharedPreferences;
+import android.util.Log;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
-import android.util.Log;
-import android.widget.Toast;
 
+import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Date;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+
+/**
+ * Reads visible Shopee accessibility text and stores voucher-like entries.
+ * This stage is observational only: it does not tap, apply vouchers, or place orders.
+ */
 public class SanMaAccessibilityService extends AccessibilityService {
-
     private static final String TAG = "SanMaPro";
-    private long lastNotice = 0;
+    private static final String PREFS = "sanma_data";
+    private static final String KEY_OBSERVED = "observed_vouchers";
+    private static final int MAX_ITEMS = 60;
+    private long lastConnectedNotice = 0L;
+    private String lastSnapshot = "";
 
     @Override
     protected void onServiceConnected() {
         super.onServiceConnected();
-        Log.d(TAG, "SANMAPRO SERVICE CONNECTED");
-        Toast.makeText(this, "Săn Mã Pro đã kết nối Trợ năng",
-                Toast.LENGTH_LONG).show();
+        prefs().edit().putBoolean("shopee_accessibility_ready", true).apply();
+        Log.i(TAG, "Accessibility service connected");
     }
 
     @Override
     public void onAccessibilityEvent(AccessibilityEvent event) {
         if (event == null || event.getPackageName() == null) return;
-
         String packageName = event.getPackageName().toString();
+        if (!packageName.toLowerCase(Locale.ROOT).contains("shopee")) return;
 
-        if (packageName.toLowerCase().contains("shopee")) {
-            AccessibilityNodeInfo root = getRootInActiveWindow();
-            StringBuilder content = new StringBuilder();
+        AccessibilityNodeInfo root = getRootInActiveWindow();
+        if (root == null) return;
 
-            if (root != null) {
-                readNodes(root, content);
-                root.recycle();
-            }
+        try {
+            List<String> visibleTexts = new ArrayList<>();
+            collectVisibleText(root, visibleTexts, 0);
+            processSnapshot(packageName, visibleTexts);
+        } finally {
+            root.recycle();
+        }
+    }
 
-            Log.d(TAG, "SHOPEE: " + content);
-
-            long now = System.currentTimeMillis();
-            if (now - lastNotice > 10000) {
-                lastNotice = now;
-                Toast.makeText(this, "Săn Mã Pro đang nhận diện Shopee",
-                        Toast.LENGTH_SHORT).show();
+    private void collectVisibleText(AccessibilityNodeInfo node, List<String> output, int depth) {
+        if (node == null || depth > 35) return;
+        if (node.isVisibleToUser()) {
+            addText(output, node.getText());
+            addText(output, node.getContentDescription());
+        }
+        for (int i = 0; i < node.getChildCount(); i++) {
+            AccessibilityNodeInfo child = node.getChild(i);
+            if (child != null) {
+                try {
+                    collectVisibleText(child, output, depth + 1);
+                } finally {
+                    child.recycle();
+                }
             }
         }
     }
 
-    private void readNodes(AccessibilityNodeInfo node, StringBuilder output) {
-        if (node == null) return;
+    private void addText(List<String> output, CharSequence value) {
+        if (value == null) return;
+        String text = value.toString().replace('\n', ' ').replace('\r', ' ').trim();
+        if (text.length() < 2 || text.length() > 240) return;
+        if (!output.contains(text)) output.add(text);
+    }
 
-        CharSequence text = node.getText();
-        CharSequence description = node.getContentDescription();
+    private void processSnapshot(String packageName, List<String> texts) {
+        StringBuilder snapshot = new StringBuilder();
+        for (String value : texts) snapshot.append(value).append(" | ");
+        String current = snapshot.toString();
+        long now = System.currentTimeMillis();
 
-        if (text != null && text.length() > 0) {
-            output.append(text).append(" | ");
-        }
+        SharedPreferences.Editor editor = prefs().edit()
+                .putBoolean("shopee_seen", true)
+                .putString("last_shopee_package", packageName)
+                .putLong("last_shopee_scan_at", now)
+                .putString("last_shopee_snapshot", current.length() > 12000
+                        ? current.substring(0, 12000) : current);
 
-        if (description != null && description.length() > 0) {
-            output.append(description).append(" | ");
-        }
-
-        for (int i = 0; i < node.getChildCount(); i++) {
-            AccessibilityNodeInfo child = node.getChild(i);
-            if (child != null) {
-                readNodes(child, output);
-                child.recycle();
+        if (!current.equals(lastSnapshot)) {
+            lastSnapshot = current;
+            Set<String> saved = new LinkedHashSet<>(prefs().getStringSet(KEY_OBSERVED, new HashSet<String>()));
+            int before = saved.size();
+            for (String value : texts) {
+                if (looksLikeVoucher(value)) saved.add(value);
+            }
+            while (saved.size() > MAX_ITEMS) {
+                String first = saved.iterator().next();
+                saved.remove(first);
+            }
+            if (saved.size() != before) {
+                editor.putStringSet(KEY_OBSERVED, saved);
+                Log.i(TAG, "Detected voucher-like text. Total=" + saved.size());
             }
         }
+
+        String joined = current.toLowerCase(Locale.ROOT);
+        boolean voucherPrompt = joined.contains("xem voucher")
+                || joined.contains("chọn voucher")
+                || joined.contains("chon voucher")
+                || joined.contains("áp dụng")
+                || joined.contains("ap dung");
+        editor.putBoolean("voucher_prompt_detected", voucherPrompt);
+        editor.apply();
+
+        if (now - lastConnectedNotice > 30000L) {
+            lastConnectedNotice = now;
+            Log.d(TAG, "Shopee screen observed");
+        }
+    }
+
+    private boolean looksLikeVoucher(String value) {
+        String s = value.toLowerCase(Locale.ROOT);
+        boolean hasVoucherWord = s.contains("voucher") || s.contains("mã giảm")
+                || s.contains("ma giam") || s.contains("freeship")
+                || s.contains("giảm giá") || s.contains("giam gia")
+                || s.contains("xu");
+        boolean hasDiscountSignal = s.contains("%") || s.contains("đ") || s.contains("đơn")
+                || s.contains("don") || s.matches(".*\\b[0-9][0-9.,]*\\b.*");
+        return hasVoucherWord && (hasDiscountSignal || s.contains("voucher"));
+    }
+
+    private SharedPreferences prefs() {
+        return getSharedPreferences(PREFS, MODE_PRIVATE);
     }
 
     @Override
     public void onInterrupt() {
-        Log.d(TAG, "Accessibility interrupted");
+        prefs().edit().putBoolean("shopee_accessibility_ready", false).apply();
+        Log.w(TAG, "Accessibility interrupted");
+    }
+
+    @Override
+    public void onDestroy() {
+        prefs().edit().putBoolean("shopee_accessibility_ready", false).apply();
+        super.onDestroy();
     }
 }

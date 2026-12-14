@@ -447,11 +447,28 @@ public class FloatingPanelService extends Service {
     }
     private void attachDrag(View handle) {
         handle.setOnTouchListener(new View.OnTouchListener() {
-            int startX, startY; float downX, downY;
+            int startX, startY;
+            float downX, downY;
             @Override public boolean onTouch(View v, MotionEvent e) {
-                if (e.getAction() == MotionEvent.ACTION_DOWN) { startX=params.x; startY=params.y; downX=e.getRawX(); downY=e.getRawY(); return false; }
-                if (e.getAction() == MotionEvent.ACTION_MOVE) { params.x=startX+(int)(downX-e.getRawX()); params.y=startY+(int)(e.getRawY()-downY); wm.updateViewLayout(root, params); return false; }
-                return false;
+                switch (e.getAction()) {
+                    case MotionEvent.ACTION_DOWN:
+                        startX = params.x;
+                        startY = params.y;
+                        downX = e.getRawX();
+                        downY = e.getRawY();
+                        return true;
+                    case MotionEvent.ACTION_MOVE:
+                        params.x = startX + (int)(e.getRawX() - downX);
+                        params.y = startY + (int)(e.getRawY() - downY);
+                        try { wm.updateViewLayout(root, params); }
+                        catch (Exception ignored) {}
+                        return true;
+                    case MotionEvent.ACTION_UP:
+                    case MotionEvent.ACTION_CANCEL:
+                        return true;
+                    default:
+                        return true;
+                }
             }
         });
     }

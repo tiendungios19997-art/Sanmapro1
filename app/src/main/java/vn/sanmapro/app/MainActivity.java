@@ -201,10 +201,23 @@ public class MainActivity extends Activity {
     private void showSaved(){
         content.removeAllViews();label(content,"Voucher đã chọn và lưu trên máy");
         Set<String> selected=prefs.getStringSet("selected_vouchers",new HashSet<String>());
-        if(selected.isEmpty())content.addView(text("Chưa có voucher nào. Vào tab Săn mã để chọn voucher.",14,false,MUTED));
-        else for(String s:selected){TextView item=text("• "+s,14,false,WHITE);pad(item,12,12,12,12);item.setBackground(shape(PANEL,13));content.addView(item);gap(content,7);}
+        if(selected.isEmpty())content.addView(text("Chưa có voucher tự chọn. Vào tab Săn mã để chọn.",14,false,MUTED));
+        else for(String s:selected){TextView item=text("✓ "+s,14,false,WHITE);pad(item,12,12,12,12);item.setBackground(shape(PANEL,13));content.addView(item);gap(content,7);}
+
+        gap(content,14);label(content,"Voucher nhận diện từ màn hình Shopee");
+        Set<String> observed=prefs.getStringSet("observed_vouchers",new HashSet<String>());
+        if(observed.isEmpty()){
+            content.addView(text("Chưa phát hiện voucher. Bật Trợ năng Săn Mã Pro, mở Shopee và vào trang có voucher.",13,false,MUTED));
+        }else{
+            for(String s:observed){TextView item=text("• "+s,13,false,WHITE);pad(item,12,10,12,10);item.setBackground(shape(PANEL,13));content.addView(item);gap(content,6);}
+        }
+        long scanAt=prefs.getLong("last_shopee_scan_at",0L);
+        if(scanAt>0){
+            String stamp=new SimpleDateFormat("dd/MM HH:mm:ss",Locale.getDefault()).format(new Date(scanAt));
+            content.addView(text("Lần đọc màn hình gần nhất: "+stamp,11,false,MUTED));
+        }
         gap(content,12);TextView clear=button("Xóa danh sách đã lưu",false);content.addView(clear);
-        clear.setOnClickListener(v->{prefs.edit().remove("selected_vouchers").apply();addLog("Đã xóa danh sách voucher");showSaved();});
+        clear.setOnClickListener(v->{prefs.edit().remove("selected_vouchers").apply();addLog("Đã xóa danh sách voucher đã chọn");showSaved();});
     }
     private void showLogs(){
         content.removeAllViews();label(content,"Nhật ký hoạt động");
