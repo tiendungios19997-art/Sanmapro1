@@ -24,9 +24,9 @@ import java.util.Date;
 public class MainActivity extends Activity {
     private final int BG=Color.rgb(21,21,25), PANEL=Color.rgb(35,35,43),
         ORANGE=Color.rgb(255,83,53), WHITE=Color.WHITE, MUTED=Color.rgb(165,165,175);
-    private LinearLayout root, content;
+    private LinearLayout root, content, voucherList;
     private TextView clock, status;
-    private EditText hour, minute, second, targetPrice, margin;
+    private EditText hour, minute, second, targetPrice, margin, minPercent, minCap;
     private Switch timeSwitch, percentSwitch;
     private final Handler handler=new Handler();
     private SharedPreferences prefs;
@@ -39,6 +39,8 @@ public class MainActivity extends Activity {
         "Giảm 30% • giảm tối đa 50.000đ",
         "Giảm 50% • giảm tối đa 50.000đ"
     };
+    private final int[] voucherPercents={50,30,30,50};
+    private final int[] voucherCaps={1200000,12000000,50000,50000};
 
     @Override public void onCreate(Bundle b){
         super.onCreate(b);
@@ -100,26 +102,92 @@ public class MainActivity extends Activity {
     private void addWeighted(LinearLayout box,View v,int left){
         LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,-2,1);p.leftMargin=left;box.addView(v,p);
     }
+
     private void showHunt(){
         content.removeAllViews();
-        LinearLayout r=row();r.addView(text("Lọc theo % giảm và mức giảm tối đa",14,false,WHITE),new LinearLayout.LayoutParams(0,-2,1));
-        percentSwitch=new Switch(this);percentSwitch.setChecked(prefs.getBoolean("percent_filter",false));
-        percentSwitch.setOnCheckedChangeListener((b,c)->prefs.edit().putBoolean("percent_filter",c).apply());r.addView(percentSwitch);content.addView(r);gap(content,15);
+        LinearLayout r=row();
+        r.addView(text("Lọc theo % giảm và mức giảm tối đa",14,false,WHITE),new LinearLayout.LayoutParams(0,-2,1));
+        percentSwitch=new Switch(this);
+        percentSwitch.setChecked(prefs.getBoolean("percent_filter",true));
+        r.addView(percentSwitch);content.addView(r);gap(content,8);
+
+        label(content,"Điều kiện voucher");
+        LinearLayout pRow=row();
+        pRow.addView(text("% giảm tối thiểu",14,false,WHITE),new LinearLayout.LayoutParams(0,52,1));
+        minPercent=field(prefs.getString("min_percent","30"),"30");
+        minPercent.setInputType(2);
+        pRow.addView(minPercent,new LinearLayout.LayoutParams(125,52));
+        content.addView(pRow);gap(content,7);
+
+        LinearLayout cRow=row();
+        cRow.addView(text("Giảm tối đa tối thiểu (đ)",14,false,WHITE),new LinearLayout.LayoutParams(0,52,1));
+        minCap=field(prefs.getString("min_cap","100000"),"100000");
+        minCap.setInputType(2);
+        cRow.addView(minCap,new LinearLayout.LayoutParams(125,52));
+        content.addView(cRow);gap(content,9);
+
+        TextView apply=button("Lưu và lọc voucher",true);
+        content.addView(apply);gap(content,12);
         label(content,"Voucher cần theo dõi");
+        voucherList=column();
+        content.addView(voucherList);
+
         Set<String> selected=prefs.getStringSet("selected_vouchers",new HashSet<String>());
-        for(int i=0;i<voucherNames.length;i++){
-            final String name=voucherNames[i];CheckBox cb=new CheckBox(this);cb.setText(name);cb.setTextColor(WHITE);cb.setTextSize(14);
-            cb.setButtonTintList(android.content.res.ColorStateList.valueOf(ORANGE));cb.setPadding(7,7,7,7);cb.setBackground(shape(PANEL,14));cb.setChecked(selected.contains(name));
-            cb.setOnCheckedChangeListener((b,c)->{
-                Set<String> next=new HashSet<>(prefs.getStringSet("selected_vouchers",new HashSet<String>()));
-                if(c)next.add(name);else next.remove(name);prefs.edit().putStringSet("selected_vouchers",next).apply();
-                addLog((c?"Chọn: ":"Bỏ chọn: ")+name);
-            });content.addView(cb);gap(content,7);
-        }
+        renderVoucherList(selected);
+
+        apply.setOnClickListener(v->saveAndFilter());
+        percentSwitch.setOnCheckedChangeListener((b,c)->{
+            prefs.edit().putBoolean("percent_filter",c).apply();
+            renderVoucherList(prefs.getStringSet("selected_vouchers",new HashSet<String>()));
+        });
+
         gap(content,10);addSchedule(content);addStartStop(content);
-        TextView note=text("Bản này lưu lựa chọn trên điện thoại và hỗ trợ hẹn giờ. Chưa tự quét hoặc tự áp voucher Shopee.",12,false,MUTED);
+        TextView note=text("Bản này lưu lựa chọn trên điện thoại và lọc dữ liệu voucher mẫu. Chưa tự quét hoặc tự áp voucher Shopee.",12,false,MUTED);
         pad(note,3,13,3,3);content.addView(note);
     }
+
+    private void renderVoucherList(Set<String> selected){
+        if(voucherList==null)return;
+        voucherList.removeAllViews();
+        int p=30,c=100000;
+        try{p=Integer.parseInt(minPercent.getText().toString().trim());}catch(Exception ignored){}
+        try{c=Integer.parseInt(minCap.getText().toString().trim());}catch(Exception ignored){}
+        boolean filter=percentSwitch!=null&&percentSwitch.isChecked();
+        int shown=0;
+        for(int i=0;i<voucherNames.length;i++){
+            if(filter&&(voucherPercents[i]<p||voucherCaps[i]<c))continue;
+            final String name=voucherNames[i];
+            CheckBox cb=new CheckBox(this);cb.setText(name);cb.setTextColor(WHITE);cb.setTextSize(14);
+            cb.setButtonTintList(android.content.res.ColorStateList.valueOf(ORANGE));
+            cb.setPadding(7,7,7,7);cb.setBackground(shape(PANEL,14));cb.setChecked(selected.contains(name));
+            cb.setOnCheckedChangeListener((b,checked)->{
+                Set<String> next=new HashSet<>(prefs.getStringSet("selected_vouchers",new HashSet<String>()));
+                if(checked)next.add(name);else next.remove(name);
+                prefs.edit().putStringSet("selected_vouchers",next).apply();
+                addLog((checked?"Chọn: ":"Bỏ chọn: ")+name);
+            });
+            voucherList.addView(cb);gap(voucherList,7);shown++;
+        }
+        if(shown==0){
+            voucherList.addView(text("Không có voucher mẫu phù hợp điều kiện.",13,false,MUTED));
+        }
+    }
+
+    private void saveAndFilter(){
+        try{
+            int p=Integer.parseInt(minPercent.getText().toString().trim());
+            int c=Integer.parseInt(minCap.getText().toString().trim());
+            if(p<0||p>100||c<0)throw new NumberFormatException();
+            prefs.edit().putString("min_percent",String.valueOf(p))
+                .putString("min_cap",String.valueOf(c))
+                .putBoolean("percent_filter",percentSwitch.isChecked()).apply();
+            renderVoucherList(prefs.getStringSet("selected_vouchers",new HashSet<String>()));
+            toast("Đã lưu điều kiện lọc");
+        }catch(Exception e){
+            toast("Nhập % từ 0 đến 100 và số tiền không âm");
+        }
+    }
+
     private void showDeal(){
         content.removeAllViews();label(content,"Giá mục tiêu (nghìn đồng)");
         targetPrice=field(prefs.getString("target","399"),"Ví dụ: 399");content.addView(targetPrice);gap(content,14);
