@@ -33,14 +33,6 @@ public class MainActivity extends Activity {
     private long huntEndAt=0, dealEndAt=0;
     private boolean huntRunning=false, dealRunning=false;
     private Runnable huntTicker, dealTicker;
-    private final String[] voucherNames={
-        "Giảm 50% • đơn từ 1,2 triệu",
-        "Giảm 30% • giảm tối đa 12 triệu",
-        "Giảm 30% • giảm tối đa 50.000đ",
-        "Giảm 50% • giảm tối đa 50.000đ"
-    };
-    private final int[] voucherPercents={50,30,30,50};
-    private final int[] voucherCaps={1200000,12000000,50000,50000};
 
     @Override public void onCreate(Bundle b){
         super.onCreate(b);
@@ -142,37 +134,106 @@ public class MainActivity extends Activity {
         });
 
         gap(content,10);addSchedule(content);addStartStop(content,false);
-        TextView note=text("Bản này lưu lựa chọn trên điện thoại và lọc dữ liệu voucher mẫu. Chưa tự quét hoặc tự áp voucher Shopee.",12,false,MUTED);
+        TextView note=text("Danh sách lấy từ nội dung Shopee mà Trợ năng đọc được. Chưa tự áp voucher hoặc đặt hàng.",12,false,MUTED);
         pad(note,3,13,3,3);content.addView(note);
     }
 
-    private void renderVoucherList(Set<String> selected){
-        if(voucherList==null)return;
-        voucherList.removeAllViews();
-        int p=30,c=100000;
-        try{p=Integer.parseInt(minPercent.getText().toString().trim());}catch(Exception ignored){}
-        try{c=Integer.parseInt(minCap.getText().toString().trim());}catch(Exception ignored){}
-        boolean filter=percentSwitch!=null&&percentSwitch.isChecked();
-        int shown=0;
-        for(int i=0;i<voucherNames.length;i++){
-            if(filter&&(voucherPercents[i]<p||voucherCaps[i]<c))continue;
-            final String name=voucherNames[i];
-            CheckBox cb=new CheckBox(this);cb.setText(name);cb.setTextColor(WHITE);cb.setTextSize(14);
-            cb.setButtonTintList(android.content.res.ColorStateList.valueOf(ORANGE));
-            cb.setPadding(7,7,7,7);cb.setBackground(shape(PANEL,14));cb.setChecked(selected.contains(name));
-            cb.setOnCheckedChangeListener((b,checked)->{
-                Set<String> next=new HashSet<>(prefs.getStringSet("selected_vouchers",new HashSet<String>()));
-                if(checked)next.add(name);else next.remove(name);
-                prefs.edit().putStringSet("selected_vouchers",next).apply();
-                addLog((checked?"Chọn: ":"Bỏ chọn: ")+name);
-            });
-            voucherList.addView(cb);gap(voucherList,7);shown++;
-        }
-        if(shown==0){
-            voucherList.addView(text("Không có voucher mẫu phù hợp điều kiện.",13,false,MUTED));
+    private int parseVoucherAmount(String value) {
+        if (value == null) return -1;
+        String v = value.toLowerCase(Locale.ROOT).replace(" ", "");
+        try {
+            double multiplier = 1;
+            if (v.endsWith("triệu") || v.endsWith("tr")) {
+                multiplier = 1000000;
+                v = v.replaceAll("(triệu|tr)$", "");
+            } else if (v.endsWith("nghìn") || v.endsWith("nghin") || v.endsWith("k")) {
+                multiplier = 1000;
+                v = v.replaceAll("(nghìn|nghin|k)$", "");
+            } else {
+                v = v.replaceAll("(đ|₫)$", "");
+            }
+            v = v.replace(".", "").replace(",", ".");
+            return (int)(Double.parseDouble(v) * multiplier);
+        } catch (Exception e) {
+            return -1;
         }
     }
 
+    private int parseVoucherPercent(String value) {
+        java.util.regex.Matcher m = java.util.regex.Pattern
+            .compile("(\\d{1,3})\\s*%").matcher(value);
+        if (!m.find()) return -1;
+        try {
+            int n = Integer.parseInt(m.group(1));
+            return n >= 0 && n <= 100 ? n : -1;
+        } catch (Exception e) {
+            return -1;
+        }
+    }
+
+    private int parseVoucherCap(String value) {
+        java.util.regex.Matcher m = java.util.regex.Pattern
+            .compile("(?i)(?:giảm\\s*tối\\s*đa|giam\\s*toi\\s*da|tối\\s*đa|toi\\s*da)\\s*[:\\-]?\\s*([0-9][0-9.,]*\\s*(?:triệu|tr|nghìn|nghin|k|đ|₫)?)")
+            .matcher(value);
+        if (!m.find()) return -1;
+        return parseVoucherAmount(m.group(1));
+    }
+
+    private void renderVoucherList(Set<String> selected){
+        if (voucherList == null) return;
+        voucherList.removeAllViews();
+
+        int p = 30, c = 100000;
+        try { p = Integer.parseInt(minPercent.getText().toString().trim()); } catch(Exception ignored) {}
+        try { c = Integer.parseInt(minCap.getText().toString().trim()); } catch(Exception ignored) {}
+
+        boolean filter = percentSwitch != null && percentSwitch.isChecked();
+        Set<String> observed = prefs.getStringSet("observed_vouchers", new HashSet<String>());
+        int shown = 0, unknown = 0;
+
+        for (String name : observed) {
+            int percent = parseVoucherPercent(name);
+            int cap = parseVoucherCap(name);
+
+            if (percent < 0 || cap < 0) {
+                unknown++;
+                continue;
+            }
+            if (filter && (percent < p || cap < c)) continue;
+
+            CheckBox cb = new CheckBox(this);
+            cb.setText(name);
+            cb.setTextColor(WHITE);
+            cb.setTextSize(14);
+            cb.setButtonTintList(android.content.res.ColorStateList.valueOf(ORANGE));
+            cb.setPadding(7,7,7,7);
+            cb.setBackground(shape(PANEL,14));
+            cb.setChecked(selected.contains(name));
+            cb.setOnCheckedChangeListener((b,checked)->{
+                Set<String> next = new HashSet<>(prefs.getStringSet("selected_vouchers",new HashSet<String>()));
+                if (checked) next.add(name); else next.remove(name);
+                prefs.edit().putStringSet("selected_vouchers",next).apply();
+                addLog((checked?"Chọn: ":"Bỏ chọn: ")+name);
+            });
+            voucherList.addView(cb);
+            gap(voucherList,7);
+            shown++;
+        }
+
+        if (shown == 0) {
+            voucherList.addView(text(
+                observed.isEmpty()
+                    ? "Chưa đọc được voucher. Mở Shopee và vào trang voucher trước."
+                    : "Chưa có voucher đọc được đầy đủ % giảm và mức giảm tối đa phù hợp.",
+                13,false,MUTED));
+        }
+        if (unknown > 0) {
+            gap(voucherList,6);
+            voucherList.addView(text(
+                unknown + " mục chưa đủ dữ liệu để lọc chính xác. Xem tại tab Voucher đã lưu.",
+                12,false,MUTED));
+        }
+    }
     private void saveAndFilter(){
         try{
             int p=Integer.parseInt(minPercent.getText().toString().trim());
