@@ -211,6 +211,19 @@ public class MainActivity extends Activity {
         }else{
             for(String s:observed){TextView item=text("• "+s,13,false,WHITE);pad(item,12,10,12,10);item.setBackground(shape(PANEL,13));content.addView(item);gap(content,6);}
         }
+        gap(content,14);
+        label(content,"Dữ liệu Shopee đang đọc");
+        String snapshot=prefs.getString("last_shopee_snapshot","");
+        if(snapshot.isEmpty()){
+            content.addView(text("Chưa có dữ liệu màn hình Shopee.",13,false,MUTED));
+        }else{
+            TextView raw=text(snapshot,12,false,WHITE);
+            raw.setTextIsSelectable(true);
+            raw.setBackground(shape(PANEL,13));
+            pad(raw,12,12,12,12);
+            content.addView(raw);
+        }
+
         long scanAt=prefs.getLong("last_shopee_scan_at",0L);
         if(scanAt>0){
             String stamp=new SimpleDateFormat("dd/MM HH:mm:ss",Locale.getDefault()).format(new Date(scanAt));

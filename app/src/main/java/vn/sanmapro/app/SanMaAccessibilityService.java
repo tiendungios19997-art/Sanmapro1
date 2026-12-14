@@ -52,22 +52,50 @@ public class SanMaAccessibilityService extends AccessibilityService {
         }
     }
 
-    private void collectVisibleText(AccessibilityNodeInfo node, List<String> output, int depth) {
-        if (node == null || depth > 35) return;
+    private String collectVisibleText(AccessibilityNodeInfo node, List<String> output, int depth) {
+        if (node == null || depth > 35) return "";
+
+        StringBuilder combined = new StringBuilder();
+
         if (node.isVisibleToUser()) {
-            addText(output, node.getText());
-            addText(output, node.getContentDescription());
+            appendNodeText(combined, node.getText());
+            appendNodeText(combined, node.getContentDescription());
         }
+
         for (int i = 0; i < node.getChildCount(); i++) {
             AccessibilityNodeInfo child = node.getChild(i);
             if (child != null) {
                 try {
-                    collectVisibleText(child, output, depth + 1);
+                    String childText = collectVisibleText(child, output, depth + 1);
+                    if (!childText.isEmpty()) {
+                        if (combined.length() > 0) combined.append(" ");
+                        combined.append(childText);
+                    }
                 } finally {
                     child.recycle();
                 }
             }
         }
+
+        String result = combined.toString().trim();
+        if (!result.isEmpty()) {
+            addText(output, result);
+            String lower = result.toLowerCase(Locale.ROOT);
+            if (result.length() <= 1800 && lower.contains("%")
+                    && (lower.contains("giảm tối đa") || lower.contains("giam toi da")
+                    || lower.contains("tối đa") || lower.contains("toi da"))) {
+                if (!output.contains(result)) output.add(result);
+            }
+        }
+        return result;
+    }
+
+    private void appendNodeText(StringBuilder out, CharSequence value) {
+        if (value == null) return;
+        String text = value.toString().replace('\n', ' ').replace('\r', ' ').trim();
+        if (text.length() < 2 || text.length() > 240) return;
+        if (out.length() > 0) out.append(" ");
+        out.append(text);
     }
 
     private void addText(List<String> output, CharSequence value) {
@@ -127,6 +155,7 @@ public class SanMaAccessibilityService extends AccessibilityService {
         boolean hasVoucherWord = s.contains("voucher") || s.contains("mã giảm")
                 || s.contains("ma giam") || s.contains("freeship")
                 || s.contains("giảm giá") || s.contains("giam gia")
+                || s.contains("giảm tối đa") || s.contains("giam toi da")
                 || s.contains("xu");
         boolean hasDiscountSignal = s.contains("%") || s.contains("đ") || s.contains("đơn")
                 || s.contains("don") || s.matches(".*\\b[0-9][0-9.,]*\\b.*");
