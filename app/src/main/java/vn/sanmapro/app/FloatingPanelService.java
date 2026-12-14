@@ -122,14 +122,15 @@ public class FloatingPanelService extends Service {
     }
     private TextView heading(String s) { TextView t = text(s, 15, true); t.setPadding(dp(2), dp(10), dp(2), dp(8)); return t; }
     private void showHunt() {
-        selectTabs(true); clearContent();
+        selectTabs(true);
+        clearContent();
 
         LinearLayout percent = row();
         TextView percentLabel = text("◆  Săn theo % + giảm tối đa", 14, false);
         percent.addView(percentLabel, new LinearLayout.LayoutParams(0, dp(48), 1));
         Switch percentSwitch = new Switch(this);
         percentSwitch.setChecked(prefs().getBoolean("hunt_percent_filter", true));
-        percentSwitch.setOnCheckedChangeListener((b, checked) ->
+        percentSwitch.setOnCheckedChangeListener((button, checked) ->
                 prefs().edit().putBoolean("hunt_percent_filter", checked).apply());
         percent.addView(percentSwitch);
         content.addView(percent, lp(-1, 48));
@@ -225,6 +226,7 @@ public class FloatingPanelService extends Service {
         renderVouchers.run();
 
         addScheduleFields(false);
+
         LinearLayout buttons = row();
         Button start = actionButton("▶  Bắt đầu", 0xFFF4512D);
         Button stop = actionButton("■  Dừng", 0xFF292930);
@@ -234,7 +236,7 @@ public class FloatingPanelService extends Service {
         start.setOnClickListener(v -> startScheduledRun(false));
         stop.setOnClickListener(v -> stopScheduledRun());
 
-        TextView note = text("Bộ lọc hiện dùng dữ liệu mẫu; chưa tự quét hoặc tự áp voucher Shopee.", 11, false);
+        TextView note = text("Bộ lọc dùng dữ liệu mẫu; chưa tự quét hoặc tự áp voucher Shopee.", 11, false);
         note.setPadding(dp(3), dp(10), dp(3), dp(4));
         content.addView(note);
     }
