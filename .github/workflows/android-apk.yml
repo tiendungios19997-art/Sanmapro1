@@ -22,11 +22,12 @@ jobs:
     
       
 
-      - name: Cấp quyền Gradle
-        run: chmod +x gradlew
+      
+        
 
-      - name: Biên dịch APK
-        run: ./gradlew --no-daemon assembleDebug
+      -       - name: Biên dịch APK
+        run: gradle --no-daemon assembleDebug
+        
 
       - name: Tải APK
         uses: actions/upload-artifact@v4
