@@ -1,0 +1,169 @@
+package vn.sanmapro.app;
+
+import android.app.Activity;
+import android.os.Bundle;
+import android.os.Handler;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.view.Gravity;
+import android.view.View;
+import android.widget.*;
+import android.content.SharedPreferences;
+import java.util.Locale;
+import java.util.concurrent.TimeUnit;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.Set;
+import java.text.SimpleDateFormat;
+import java.util.Date;
+
+public class MainActivity extends Activity {
+    private final int BG=Color.rgb(21,21,25), PANEL=Color.rgb(35,35,43),
+        ORANGE=Color.rgb(255,83,53), WHITE=Color.WHITE, MUTED=Color.rgb(165,165,175);
+    private LinearLayout root, content;
+    private TextView clock, status;
+    private EditText hour, minute, second, targetPrice, margin;
+    private Switch timeSwitch, percentSwitch;
+    private final Handler handler=new Handler();
+    private SharedPreferences prefs;
+    private long endAt=0;
+    private boolean running=false;
+    private Runnable ticker;
+    private final String[] voucherNames={
+        "Giảm 50% • đơn từ 1,2 triệu",
+        "Giảm 30% • giảm tối đa 12 triệu",
+        "Giảm 30% • giảm tối đa 50.000đ",
+        "Giảm 50% • giảm tối đa 50.000đ"
+    };
+
+    @Override public void onCreate(Bundle b){
+        super.onCreate(b);
+        prefs=getSharedPreferences("sanma_data",MODE_PRIVATE);
+        getWindow().setStatusBarColor(BG);
+        getWindow().setNavigationBarColor(BG);
+        build();
+    }
+    private GradientDrawable shape(int color,int radius){
+        GradientDrawable d=new GradientDrawable(); d.setColor(color); d.setCornerRadius(radius); return d;
+    }
+    private TextView text(String s,int size,boolean bold,int color){
+        TextView t=new TextView(this); t.setText(s); t.setTextSize(size); t.setTextColor(color);
+        if(bold)t.setTypeface(null,Typeface.BOLD); return t;
+    }
+    private LinearLayout column(){LinearLayout l=new LinearLayout(this);l.setOrientation(1);return l;}
+    private LinearLayout row(){LinearLayout l=new LinearLayout(this);l.setOrientation(0);l.setGravity(Gravity.CENTER_VERTICAL);return l;}
+    private void pad(View v,int l,int t,int r,int b){v.setPadding(l,t,r,b);}
+    private void gap(LinearLayout box,int h){View v=new View(this);box.addView(v,new LinearLayout.LayoutParams(1,h));}
+    private TextView button(String s,boolean primary){
+        TextView b=text(s,15,true,WHITE);b.setGravity(Gravity.CENTER);b.setBackground(shape(primary?ORANGE:PANEL,20));pad(b,14,15,14,15);return b;
+    }
+    private EditText field(String value,String hint){
+        EditText e=new EditText(this);e.setSingleLine(true);e.setText(value);e.setHint(hint);
+        e.setTextColor(WHITE);e.setHintTextColor(MUTED);e.setTextSize(16);e.setBackground(shape(PANEL,16));pad(e,14,4,14,4);return e;
+    }
+    private void label(LinearLayout box,String s){box.addView(text(s,16,true,WHITE));gap(box,8);}
+    private void build(){
+        ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);
+        root=column();root.setBackgroundColor(BG);scroll.addView(root);setContentView(scroll);
+        LinearLayout header=row();header.setBackground(new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,new int[]{0xFFFF693D,0xFFD93620}));
+        pad(header,18,17,18,17);header.addView(text("Săn Mã Pro",20,true,WHITE),new LinearLayout.LayoutParams(0,-2,1));
+        header.addView(text("MIỄN PHÍ • ĐỘC LẬP",10,true,WHITE));root.addView(header);
+        LinearLayout nav=row();pad(nav,14,12,14,4);
+        TextView hunt=button("Săn mã",true),deal=button("Deal SVIP",false),saved=button("Voucher đã lưu",false),logs=button("Nhật ký",false);
+        addWeighted(nav,hunt,0);addWeighted(nav,deal,5);root.addView(nav);
+        LinearLayout nav2=row();pad(nav2,14,5,14,8);addWeighted(nav2,saved,0);addWeighted(nav2,logs,5);root.addView(nav2);
+        content=column();pad(content,16,8,16,16);root.addView(content);
+        LinearLayout footer=column();footer.setBackground(new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,new int[]{0xFFE95A35,0xFFD93B22}));
+        pad(footer,18,13,18,13);clock=text("00:00:00",24,true,WHITE);clock.setGravity(Gravity.CENTER);
+        status=text("● Sẵn sàng • Chưa kết nối Shopee",12,false,0xFFFFD7CC);status.setGravity(Gravity.CENTER);
+        footer.addView(clock);gap(footer,4);footer.addView(status);root.addView(footer);
+        showHunt();
+        hunt.setOnClickListener(v->showHunt());deal.setOnClickListener(v->showDeal());
+        saved.setOnClickListener(v->showSaved());logs.setOnClickListener(v->showLogs());
+    }
+    private void addWeighted(LinearLayout box,View v,int left){
+        LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,-2,1);p.leftMargin=left;box.addView(v,p);
+    }
+    private void showHunt(){
+        content.removeAllViews();
+        LinearLayout r=row();r.addView(text("Lọc theo % giảm và mức giảm tối đa",14,false,WHITE),new LinearLayout.LayoutParams(0,-2,1));
+        percentSwitch=new Switch(this);percentSwitch.setChecked(prefs.getBoolean("percent_filter",false));
+        percentSwitch.setOnCheckedChangeListener((b,c)->prefs.edit().putBoolean("percent_filter",c).apply());r.addView(percentSwitch);content.addView(r);gap(content,15);
+        label(content,"Voucher cần theo dõi");
+        Set<String> selected=prefs.getStringSet("selected_vouchers",new HashSet<String>());
+        for(int i=0;i<voucherNames.length;i++){
+            final String name=voucherNames[i];CheckBox cb=new CheckBox(this);cb.setText(name);cb.setTextColor(WHITE);cb.setTextSize(14);
+            cb.setButtonTintList(android.content.res.ColorStateList.valueOf(ORANGE));cb.setPadding(7,7,7,7);cb.setBackground(shape(PANEL,14));cb.setChecked(selected.contains(name));
+            cb.setOnCheckedChangeListener((b,c)->{
+                Set<String> next=new HashSet<>(prefs.getStringSet("selected_vouchers",new HashSet<String>()));
+                if(c)next.add(name);else next.remove(name);prefs.edit().putStringSet("selected_vouchers",next).apply();
+                addLog((c?"Chọn: ":"Bỏ chọn: ")+name);
+            });content.addView(cb);gap(content,7);
+        }
+        gap(content,10);addSchedule(content);addStartStop(content);
+        TextView note=text("Bản này lưu lựa chọn trên điện thoại và hỗ trợ hẹn giờ. Chưa tự quét hoặc tự áp voucher Shopee.",12,false,MUTED);
+        pad(note,3,13,3,3);content.addView(note);
+    }
+    private void showDeal(){
+        content.removeAllViews();label(content,"Giá mục tiêu (nghìn đồng)");
+        targetPrice=field(prefs.getString("target","399"),"Ví dụ: 399");content.addView(targetPrice);gap(content,14);
+        label(content,"Biên độ ± (nghìn đồng)");
+        margin=field(prefs.getString("margin","150"),"Ví dụ: 150");content.addView(margin);gap(content,12);
+        TextView save=button("Lưu mức giá",true);content.addView(save);
+        save.setOnClickListener(v->{prefs.edit().putString("target",targetPrice.getText().toString()).putString("margin",margin.getText().toString()).apply();addLog("Đã lưu giá mục tiêu");toast("Đã lưu mức giá");});
+        gap(content,15);addSchedule(content);addStartStop(content);
+        content.addView(text("Chưa đọc giá trực tiếp từ Shopee; mức giá hiện dùng để theo dõi thủ công.",12,false,MUTED));
+    }
+    private void showSaved(){
+        content.removeAllViews();label(content,"Voucher đã chọn và lưu trên máy");
+        Set<String> selected=prefs.getStringSet("selected_vouchers",new HashSet<String>());
+        if(selected.isEmpty())content.addView(text("Chưa có voucher nào. Vào tab Săn mã để chọn voucher.",14,false,MUTED));
+        else for(String s:selected){TextView item=text("• "+s,14,false,WHITE);pad(item,12,12,12,12);item.setBackground(shape(PANEL,13));content.addView(item);gap(content,7);}
+        gap(content,12);TextView clear=button("Xóa danh sách đã lưu",false);content.addView(clear);
+        clear.setOnClickListener(v->{prefs.edit().remove("selected_vouchers").apply();addLog("Đã xóa danh sách voucher");showSaved();});
+    }
+    private void showLogs(){
+        content.removeAllViews();label(content,"Nhật ký hoạt động");
+        String logs=prefs.getString("logs","");
+        TextView body=text(logs.isEmpty()?"Chưa có hoạt động.":logs,13,false,WHITE);body.setBackground(shape(PANEL,14));pad(body,13,13,13,13);content.addView(body);
+        gap(content,10);TextView clear=button("Xóa nhật ký",false);content.addView(clear);
+        clear.setOnClickListener(v->{prefs.edit().remove("logs").apply();showLogs();});
+    }
+    private void addLog(String s){
+        String old=prefs.getString("logs","");String stamp=new SimpleDateFormat("dd/MM HH:mm:ss",Locale.getDefault()).format(new Date());
+        String next=stamp+"  "+s+"\n"+old;prefs.edit().putString("logs",next).apply();
+    }
+    private void toast(String s){Toast.makeText(this,s,Toast.LENGTH_SHORT).show();}
+    private void addSchedule(LinearLayout box){
+        LinearLayout r=row();r.addView(text("Hẹn giờ bắt đầu",15,false,WHITE),new LinearLayout.LayoutParams(0,-2,1));
+        timeSwitch=new Switch(this);timeSwitch.setChecked(true);r.addView(timeSwitch);box.addView(r);gap(box,8);
+        LinearLayout fields=row();hour=field("00","HH");minute=field("00","MM");second=field("00","SS");
+        fields.addView(hour,new LinearLayout.LayoutParams(0,52,1));fields.addView(text(" : ",17,true,WHITE));
+        fields.addView(minute,new LinearLayout.LayoutParams(0,52,1));fields.addView(text(" : ",17,true,WHITE));
+        fields.addView(second,new LinearLayout.LayoutParams(0,52,1));box.addView(fields);gap(box,17);
+    }
+    private void addStartStop(LinearLayout box){
+        LinearLayout r=row();TextView start=button("▶ Bắt đầu",true),stop=button("■ Dừng",false);
+        addWeighted(r,start,0);addWeighted(r,stop,8);box.addView(r);
+        start.setOnClickListener(v->startTimer());stop.setOnClickListener(v->stopTimer());
+    }
+    private void startTimer(){
+        long delay=0;
+        if(timeSwitch!=null&&timeSwitch.isChecked())try{
+            int h=Integer.parseInt(hour.getText().toString()),m=Integer.parseInt(minute.getText().toString()),s=Integer.parseInt(second.getText().toString());
+            if(h<0||h>23||m<0||m>59||s<0||s>59)throw new Exception();
+            java.util.Calendar c=java.util.Calendar.getInstance();c.set(java.util.Calendar.HOUR_OF_DAY,h);c.set(java.util.Calendar.MINUTE,m);c.set(java.util.Calendar.SECOND,s);c.set(java.util.Calendar.MILLISECOND,0);
+            if(c.getTimeInMillis()<=System.currentTimeMillis())c.add(java.util.Calendar.DAY_OF_YEAR,1);delay=c.getTimeInMillis()-System.currentTimeMillis();
+        }catch(Exception e){status.setText("● Giờ không hợp lệ");return;}
+        running=true;endAt=System.currentTimeMillis()+delay;status.setText(delay>0?"● Đang chờ đến giờ":"● Đang chạy bộ hẹn giờ");
+        if(ticker!=null)handler.removeCallbacks(ticker);
+        ticker=new Runnable(){public void run(){if(!running)return;long remain=Math.max(0,endAt-System.currentTimeMillis());
+            long hh=TimeUnit.MILLISECONDS.toHours(remain),mm=TimeUnit.MILLISECONDS.toMinutes(remain)%60,ss=TimeUnit.MILLISECONDS.toSeconds(remain)%60;
+            clock.setText(String.format(Locale.getDefault(),"%02d:%02d:%02d",hh,mm,ss));
+            if(remain==0){status.setText("● Đến giờ! Hãy mở Shopee kiểm tra.");addLog("Hẹn giờ đến hạn");running=false;return;}handler.postDelayed(this,250);}};
+        handler.post(ticker);addLog("Bắt đầu hẹn giờ");
+    }
+    private void stopTimer(){running=false;if(ticker!=null)handler.removeCallbacks(ticker);clock.setText("00:00:00");status.setText("● Đã dừng");addLog("Đã dừng hẹn giờ");}
+    @Override protected void onDestroy(){running=false;if(ticker!=null)handler.removeCallbacks(ticker);super.onDestroy();}
+}
