@@ -25,7 +25,7 @@ jobs:
       
         
 
-      -       - name: Biên dịch APK
+      - name: Biên dịch APK
         run: gradle --no-daemon assembleDebug
         
 
