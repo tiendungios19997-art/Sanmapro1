@@ -256,9 +256,9 @@ public class FloatingPanelService extends Service {
             fields.addView(ms, lp(55, 42));
         }
         content.addView(fields, lp(-1, 48));
-
+final EditText millisField = ms;
         if (includeMillis) {
-            dealHour = h; dealMinute = m; dealSecond = s; dealMillis = ms;
+            dealHour = h; dealMinute = m; dealSecond = s; dealMillis = millisField;
             enabled.setOnCheckedChangeListener((b, checked) -> prefs().edit().putBoolean("deal_time_enabled", checked).apply());
         } else {
             huntHour = h; huntMinute = m; huntSecond = s;
@@ -271,13 +271,13 @@ public class FloatingPanelService extends Service {
                     .putString(includeMillis ? "deal_m" : "hunt_m", m.getText().toString())
                     .putString(includeMillis ? "deal_s" : "hunt_s", s.getText().toString())
                     .apply();
-                if (includeMillis && ms != null) prefs().edit().putString("deal_ms", ms.getText().toString()).apply();
+                if (includeMillis && millisField != null) prefs().edit().putString("deal_ms", millisField.getText().toString()).apply();
             }
         };
         h.setOnFocusChangeListener(saveOnBlur);
         m.setOnFocusChangeListener(saveOnBlur);
         s.setOnFocusChangeListener(saveOnBlur);
-        if (ms != null) ms.setOnFocusChangeListener(saveOnBlur);
+        if (millisField != null) millisField.setOnFocusChangeListener(saveOnBlur);
         addGap(content, 8);
     }
 
