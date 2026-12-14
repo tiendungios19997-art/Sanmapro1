@@ -112,19 +112,19 @@ public class MainActivity extends Activity {
         r.addView(percentSwitch);content.addView(r);gap(content,8);
 
         label(content,"Điều kiện voucher");
-        LinearLayout pRow=row();
-        pRow.addView(text("% giảm tối thiểu",14,false,WHITE),new LinearLayout.LayoutParams(0,52,1));
-        minPercent=field(prefs.getString("min_percent","30"),"30");
+        content.addView(text("% giảm tối thiểu",14,false,WHITE));
+        gap(content,5);
+        minPercent=field(prefs.getString("min_percent","30"),"Nhập phần trăm tối thiểu");
         minPercent.setInputType(2);
-        pRow.addView(minPercent,new LinearLayout.LayoutParams(125,52));
-        content.addView(pRow);gap(content,7);
+        content.addView(minPercent,new LinearLayout.LayoutParams(-1,52));
+        gap(content,10);
 
-        LinearLayout cRow=row();
-        cRow.addView(text("Giảm tối đa tối thiểu (đ)",14,false,WHITE),new LinearLayout.LayoutParams(0,52,1));
-        minCap=field(prefs.getString("min_cap","100000"),"100000");
+        content.addView(text("Giảm tối đa tối thiểu (đ)",14,false,WHITE));
+        gap(content,5);
+        minCap=field(prefs.getString("min_cap","100000"),"Nhập số tiền giảm tối thiểu");
         minCap.setInputType(2);
-        cRow.addView(minCap,new LinearLayout.LayoutParams(125,52));
-        content.addView(cRow);gap(content,9);
+        content.addView(minCap,new LinearLayout.LayoutParams(-1,52));
+        gap(content,9);
 
         TextView apply=button("Lưu và lọc voucher",true);
         content.addView(apply);gap(content,12);
