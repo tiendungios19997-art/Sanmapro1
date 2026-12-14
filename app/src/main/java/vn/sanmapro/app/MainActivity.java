@@ -10,6 +10,9 @@ import android.view.Gravity;
 import android.view.View;
 import android.widget.*;
 import android.content.SharedPreferences;
+import android.content.Intent;
+import android.net.Uri;
+import android.provider.Settings;
 import java.util.Locale;
 import java.util.concurrent.TimeUnit;
 import java.util.ArrayList;
@@ -68,7 +71,8 @@ public class MainActivity extends Activity {
         root=column();root.setBackgroundColor(BG);scroll.addView(root);setContentView(scroll);
         LinearLayout header=row();header.setBackground(new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,new int[]{0xFFFF693D,0xFFD93620}));
         pad(header,18,17,18,17);header.addView(text("Săn Mã Pro",20,true,WHITE),new LinearLayout.LayoutParams(0,-2,1));
-        header.addView(text("MIỄN PHÍ • ĐỘC LẬP",10,true,WHITE));root.addView(header);
+        TextView floating= text("BẢNG NỔI",11,true,WHITE); floating.setGravity(Gravity.CENTER); floating.setPadding(10,8,10,8); floating.setBackground(shape(0xCC9B2D20,14)); header.addView(floating); root.addView(header);
+        floating.setOnClickListener(v->openFloatingPanel());
         LinearLayout nav=row();pad(nav,14,12,14,4);
         TextView hunt=button("Săn mã",true),deal=button("Deal SVIP",false),saved=button("Voucher đã lưu",false),logs=button("Nhật ký",false);
         addWeighted(nav,hunt,0);addWeighted(nav,deal,5);root.addView(nav);
@@ -81,6 +85,17 @@ public class MainActivity extends Activity {
         showHunt();
         hunt.setOnClickListener(v->showHunt());deal.setOnClickListener(v->showDeal());
         saved.setOnClickListener(v->showSaved());logs.setOnClickListener(v->showLogs());
+    }
+
+    private void openFloatingPanel(){
+        if(!Settings.canDrawOverlays(this)){
+            toast("Hãy cấp quyền hiển thị trên ứng dụng khác");
+            Intent i=new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:"+getPackageName()));
+            startActivity(i);
+            return;
+        }
+        startService(new Intent(this, FloatingPanelService.class));
+        toast("Đã mở bảng điều khiển nổi");
     }
     private void addWeighted(LinearLayout box,View v,int left){
         LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,-2,1);p.leftMargin=left;box.addView(v,p);
